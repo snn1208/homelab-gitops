@@ -1,0 +1,81 @@
+# Название конвейера, которое будет отображаться во вкладке Actions
+name: Build and Deploy to K8s
+
+# Триггер запуска: срабатывать каждый раз, когда кто-то отправляет код (push) в главную ветку main
+on:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  build-and-deploy:
+    # Указываем, что выполнять эту задачу должен наш домашний раннер на инфра-ноде, а не облачный сервер GitHub
+    runs-on: self-hosted
+
+    # Выдаем временному токену пайплайна права на чтение кода и запись образов в реестр GitHub
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      # Шаг 1. Скачиваем свежие файлы (index.html, Dockerfile) из GitHub в рабочую папку раннера на инфра-ноде
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Шаг 2. Авторизуемся в реестре Docker-образов GitHub (ghcr.io) по одноразовому секретному токену
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Шаг 3. Собираем Docker-образ и отправляем его в облачный реестр GitHub
+      - name: Build and push Docker image
+        run: |
+          # Формируем уникальное имя образа с номером запуска (например, ghcr.io/snn1208/my-k8s-cicd:1)
+          IMAGE_TAG="ghcr.io/${{ github.repository }}:${{ github.run_number }}"
+          # Собираем образ по инструкции из Dockerfile в текущей папке (.)
+          docker build -t $IMAGE_TAG .
+          # Загружаем готовый образ в реестр ghcr.io, чтобы кластер Kubernetes мог его скачать
+          docker push $IMAGE_TAG
+
+      # Шаг 4. Обновляем приложение в кластере Kubernetes
+      - name: Deploy to Kubernetes
+        run: |
+          IMAGE_TAG="ghcr.io/${{ github.repository }}:${{ github.run_number }}"
+          
+          # Передаем YAML-манифест напрямую в kubectl apply без сохранения временного файла на диск
+          cat <<EOF | kubectl apply -f -
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: cicd-demo-app
+          spec:
+            replicas: 2               # запускаем сразу 2 копии сайта для отказоустойчивости
+            selector:
+              matchLabels:
+                app: cicd-demo
+            template:
+              metadata:
+                labels:
+                  app: cicd-demo
+              spec:
+                containers:
+                  - name: web
+                    image: $IMAGE_TAG # подставляем только что собранный образ с новым номером версии!
+                    ports:
+                      - containerPort: 80
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: cicd-demo-service
+          spec:
+            type: NodePort            # открываем доступ к сайту снаружи на порту 30090
+            selector:
+              app: cicd-demo
+            ports:
+              - port: 80
+                targetPort: 80
+                nodePort: 30090
+          EOF
