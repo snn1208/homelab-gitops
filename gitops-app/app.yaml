@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: gitops-whoami
 spec:
-  replicas: 2               # ArgoCD будет строго следить, чтобы всегда работали ровно 2 копии!
+  replicas: 4              # ArgoCD будет строго следить, чтобы всегда работали ровно 2 копии!
   selector:
     matchLabels:
       app: gitops-whoami
