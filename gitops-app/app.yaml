@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gitops-whoami
+spec:
+  replicas: 2               # ArgoCD будет строго следить, чтобы всегда работали ровно 2 копии!
+  selector:
+    matchLabels:
+      app: gitops-whoami
+  template:
+    metadata:
+      labels:
+        app: gitops-whoami
+    spec:
+      containers:
+        - name: whoami
+          image: traefik/whoami:latest # легкий тестовый веб-сервер (скачается через ваше зеркало docker.io)
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gitops-whoami-service
+spec:
+  selector:
+    app: gitops-whoami
+  ports:
+    - port: 80
+      targetPort: 80
